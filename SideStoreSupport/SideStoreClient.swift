@@ -50,23 +50,37 @@ private func resolveType(_ mangledTypeName: String) throws -> any Any.Type {
 }
 
 @available(iOS 17.0, *)
+private func extractResultText(from result: Any) -> String? {
+    func extractValue<T: ReturnsValue>(_ r: T) -> String? {
+        return r.value as? String
+    }
+
+    if let rv = result as? any ReturnsValue, let str = extractValue(rv), !str.isEmpty {
+        return str
+    }
+
+    return nil
+}
+
+@available(iOS 17.0, *)
 struct SideStoreIntentCaller {
     static let shared = SideStoreIntentCaller()
     
     // call this when a IntentContext already exists (when sidestore is loaded in LiveContainer itself)
-    func callRefreshIntent(mangledTypeName: String) async throws {
+    func callRefreshIntent(mangledTypeName: String) async throws -> String? {
         let resolvedType = try resolveType(mangledTypeName)
-        guard let intentType = resolvedType as? any ProgressReportingIntent.Type else {
+        guard let intentType = resolvedType as? any AppIntent.Type else {
             throw SideStoreIntentError.typeIsNotAppIntent(mangledTypeName)
         }
         
         let intent = intentType.init()
-        let _ = try await intent.perform()
+        let result = try await intent.perform()
+        return extractResultText(from: result)
     }
     
     // call this when no IntentContext exists (when sidestore is loaded in LiveProcess)
-    func callRefreshIntent2(identifier: String, mangledTypeName: String, progressCallback: (Progress)->Void ) async throws {
-        try await withUnsafeThrowingContinuation { (c: UnsafeContinuation<(), any Error>) in
+    func callRefreshIntent2(identifier: String, mangledTypeName: String, progressCallback: (Progress)->Void ) async throws -> String? {
+        try await withUnsafeThrowingContinuation { (c: UnsafeContinuation<String?, any Error>) in
             let parent = PrivateIntentRunner.run(
                         identifier: identifier,
                         mangledTypeName: mangledTypeName
@@ -76,7 +90,8 @@ struct SideStoreIntentCaller {
                         if let error {
                             c.resume(throwing: error)
                         } else {
-                            c.resume()
+                            let text = PrivateIntentRunner.extractString(fromActionOutput: result)
+                            c.resume(returning: text)
                         }
                     }
             if let parent {
@@ -93,7 +108,7 @@ struct SideStoreIntentCaller {
         Task {
             do {
                 var obs: NSKeyValueObservation? = nil
-                try await SideStoreIntentCaller.shared.callRefreshIntent2(identifier: identifier, mangledTypeName: mangledTypeName) { progress in
+                let resultText = try await SideStoreIntentCaller.shared.callRefreshIntent2(identifier: identifier, mangledTypeName: mangledTypeName) { progress in
                     obs = progress.observe(\.fractionCompleted, options: [.new]) { progress, change in
                         if let newValue = change.newValue {
                             server.updateProgress(newValue)
@@ -101,9 +116,9 @@ struct SideStoreIntentCaller {
                     }
                 }
                 obs?.invalidate()
-                server.finish(nil)
+                server.finish(withResult: resultText, error: nil)
             } catch {
-                server.finish(error.localizedDescription)
+                server.finish(withResult: nil, error: error.localizedDescription)
             }
         }
     }

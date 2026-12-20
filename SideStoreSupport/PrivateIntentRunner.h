@@ -12,6 +12,9 @@ typedef void (^PrivateIntentCompletion)(id _Nullable result,
                                 completion:(PrivateIntentCompletion)completion
     NS_SWIFT_NAME(run(identifier:mangledTypeName:completion:));
 
++ (nullable NSString *)extractStringFromActionOutput:(nullable id)output
+    NS_SWIFT_NAME(extractString(fromActionOutput:));
+
 @end
 
 NS_ASSUME_NONNULL_END

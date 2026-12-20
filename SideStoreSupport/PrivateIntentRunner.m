@@ -5,6 +5,7 @@
 #import <dlfcn.h>
 #import <mach/mach.h>
 #import <mach/task_info.h>
+#import <objc/message.h>
 
 static NSString *const PrivateIntentErrorDomain = @"PrivateIntentRunner";
 
@@ -18,10 +19,46 @@ static NSError *PrivateIntentError(NSInteger code, NSString *description) {
 
 @implementation PrivateIntentRunner
 
++ (nullable NSString *)extractStringFromActionOutput:(nullable id)output {
+    if (!output) {
+        return nil;
+    }
+    if ([output isKindOfClass:[NSString class]]) {
+        return (NSString *)output;
+    }
+
+    SEL valueSel = NSSelectorFromString(@"value");
+    if ([output respondsToSelector:valueSel]) {
+        id lnValue = ((id (*)(id, SEL))objc_msgSend)(output, valueSel);
+        if ([lnValue isKindOfClass:[NSString class]]) {
+            return (NSString *)lnValue;
+        }
+        if (lnValue && [lnValue respondsToSelector:valueSel]) {
+            id innerValue = ((id (*)(id, SEL))objc_msgSend)(lnValue, valueSel);
+            if ([innerValue isKindOfClass:[NSString class]]) {
+                return (NSString *)innerValue;
+            }
+        }
+    }
+
+    SEL dialogSel = NSSelectorFromString(@"dialog");
+    if ([output respondsToSelector:dialogSel]) {
+        id dialog = ((id (*)(id, SEL))objc_msgSend)(output, dialogSel);
+        SEL fullStringSel = NSSelectorFromString(@"fullString");
+        if (dialog && [dialog respondsToSelector:fullStringSel]) {
+            id text = ((id (*)(id, SEL))objc_msgSend)(dialog, fullStringSel);
+            if ([text isKindOfClass:[NSString class]]) {
+                return (NSString *)text;
+            }
+        }
+    }
+
+    return nil;
+}
+
 + (NSProgress *)runWithIdentifier:(NSString *)identifier
                   mangledTypeName:(NSString *)mangledTypeName
                        completion:(PrivateIntentCompletion)completion {
-    NSError *error = nil;
     audit_token_t auditToken = {};
 
     Class actionClass = NSClassFromString(@"LNAction");

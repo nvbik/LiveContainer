@@ -10,13 +10,14 @@ import AppIntents
 import UserNotifications
 
 @available(iOS 17.0, *)
-func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress) async throws {
-    intentProgress.totalUnitCount = 100
+@discardableResult
+func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress? = nil) async throws -> String? {
+    intentProgress?.totalUnitCount = 100
     if UserDefaults.isSideStore() {
-        try await SideStoreIntentCaller.shared.callRefreshIntent(mangledTypeName: mangledTypeName)
+        return try await SideStoreIntentCaller.shared.callRefreshIntent(mangledTypeName: mangledTypeName)
     } else {
         RefreshHandler.shared.progress = intentProgress
-        try await RefreshHandler.shared.startRefresh(identifier: identifier, mangledName: mangledTypeName)
+        return try await RefreshHandler.shared.startRefresh(identifier: identifier, mangledName: mangledTypeName)
     }
 }
 
@@ -60,15 +61,80 @@ public struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, Pr
     
     public func perform() async throws -> some IntentResult & ProvidesDialog
     {
-        try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
+        let result = try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
+        if let result, !result.isEmpty {
+            return .result(dialog: IntentDialog(stringLiteral: result))
+        }
         return .result(dialog: "All apps have been refreshed.")
     }
     
 }
 
+@available(iOS 17.0, *)
+public struct InstalledAppsExpirationIntent: AppIntent
+{
+    public static var title: LocalizedStringResource = "Xem số ngày còn lại"
+    public static var description = IntentDescription("Hiển thị và trả về danh sách tất cả ứng dụng đang hoạt động cùng thời gian còn lại chi tiết.")
+    public static var openAppWhenRun: Bool = false
+
+    public init() {}
+
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog
+    {
+        let output = try await performIntentRefresh(
+            identifier: "InstalledAppsExpirationIntent",
+            mangledTypeName: "9SideStore29InstalledAppsExpirationIntentV"
+        ) ?? "Không có ứng dụng nào đang hoạt động."
+        return .result(value: output, dialog: IntentDialog(stringLiteral: output))
+    }
+}
+
+@available(iOS 17.0, *)
+public struct PrepareCellularRefreshIntent: AppIntent
+{
+    public static var title: LocalizedStringResource = "4G Bước 1: Tải Profile làm mới"
+    public static var description = IntentDescription("Tải trước toàn bộ profile làm mới bằng 4G ở chế độ nền và lưu tạm xuống bộ nhớ đệm mà không chạm vào minimuxer.")
+    public static var openAppWhenRun: Bool = false
+
+    public init() {}
+
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog
+    {
+        let output = try await performIntentRefresh(
+            identifier: "PrepareCellularRefreshIntent",
+            mangledTypeName: "9SideStore28PrepareCellularRefreshIntentV"
+        ) ?? "Đã tải xong profile làm mới."
+        return .result(value: output, dialog: IntentDialog(stringLiteral: output))
+    }
+}
+
+@available(iOS 17.0, *)
+public struct ApplyCellularRefreshIntent: AppIntent
+{
+    public static var title: LocalizedStringResource = "4G Bước 2: Cài Profile làm mới"
+    public static var description = IntentDescription("Khởi động minimuxer ở nền, cài toàn bộ profile đã tải và cập nhật trạng thái ứng dụng.")
+    public static var openAppWhenRun: Bool = false
+
+    public init() {}
+
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog
+    {
+        do {
+            let output = try await performIntentRefresh(
+                identifier: "ApplyCellularRefreshIntent",
+                mangledTypeName: "9SideStore26ApplyCellularRefreshIntentV"
+            ) ?? "Đã hoàn tất cài profile làm mới."
+            return .result(value: output, dialog: IntentDialog(stringLiteral: output))
+        } catch {
+            let msg = "Cài profile làm mới gặp lỗi: \(error.localizedDescription)"
+            return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
+        }
+    }
+}
+
 
 class RefreshHandler: NSObject, RefreshServer {
-    var c: UnsafeContinuation<(), any Error>? = nil
+    var c: UnsafeContinuation<String?, any Error>? = nil
     var launchContinuation: UnsafeContinuation<(), any Error>? = nil
     var progress: Progress? = nil
     var listener: NSXPCListener? = nil
@@ -78,7 +144,7 @@ class RefreshHandler: NSObject, RefreshServer {
     
     static var shared = RefreshHandler()
     
-    func startRefresh(identifier: String, mangledName: String) async throws {
+    func startRefresh(identifier: String, mangledName: String) async throws -> String? {
         if sideStorePid <= 0 || getpgid(sideStorePid) <= 0, let c {
             c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore quit unexpectedly"]))
             self.c = nil
@@ -90,12 +156,12 @@ class RefreshHandler: NSObject, RefreshServer {
         
         if listener == nil {
             guard let listener = startAnonymousListener(self) else {
-                return
+                return nil
             }
             self.listener = listener
         }
         guard let listener = self.listener else {
-            return
+            return nil
         }
 
         // launch SideStore if it's not running
@@ -127,7 +193,7 @@ class RefreshHandler: NSObject, RefreshServer {
                 throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to start extension \(error). To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension."])
             }
             guard let ext else {
-                return
+                return nil
             }
             self.ext = ext
             
@@ -154,7 +220,7 @@ class RefreshHandler: NSObject, RefreshServer {
         }
         self.client?.refreshAllApps(withIdentifier: identifier, mangledTypeName: mangledName)
         
-        try await withUnsafeThrowingContinuation { c in
+        return try await withUnsafeThrowingContinuation { c in
             self.c = c
         }
         
@@ -165,16 +231,20 @@ class RefreshHandler: NSObject, RefreshServer {
     }
     
     func finish(_ error: String?) {
+        finish(withResult: nil, error: error)
+    }
+
+    func finish(withResult result: String?, error: String?) {
         if let error {
             c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: error]))
             c = nil
         } else {
-            c?.resume()
+            c?.resume(returning: result)
             c = nil
         }
     }
     
-    func onConnection(_ connection: NSXPCConnection!) {
+    func onConnection(_ connection: NSXPCConnection) {
         connection.remoteObjectInterface = NSXPCInterface(with: RefreshClient.self)
         client = connection.remoteObjectProxy as? RefreshClient
     }

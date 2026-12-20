@@ -11,31 +11,32 @@
 __attribute__((swift_attr("@Sendable")))
 @protocol RefreshServer
 - (void)updateProgress:(double)value;
-- (void)finish:(NSString*)error;
-- (void)onConnection:(NSXPCConnection*)connection;
+- (void)finish:(NSString* _Nullable)error;
+- (void)finishWithResult:(NSString* _Nullable)result error:(NSString* _Nullable)error;
+- (void)onConnection:(NSXPCConnection* _Nonnull)connection;
 - (void)finishedLaunching;
-- (void)addNotificationRequest:(UNNotificationRequest*)request;
-- (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString*>*)identifiers;
+- (void)addNotificationRequest:(UNNotificationRequest* _Nonnull)request;
+- (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString*>* _Nonnull)identifiers;
 @end
 
 @protocol RefreshClient
-- (void)refreshAllAppsWithIdentifier:(NSString*)identifier mangledTypeName:(NSString *)mangledTypeName;
+- (void)refreshAllAppsWithIdentifier:(NSString* _Nonnull)identifier mangledTypeName:(NSString* _Nonnull)mangledTypeName;
 @end
 
 @interface LiveProcessSideStoreHandler : NSObject
-@property (class, readonly, strong) LiveProcessSideStoreHandler* shared;
-@property NSXPCConnection* connection;
-@property NSObject<RefreshServer>* server;
+@property (class, readonly, strong) LiveProcessSideStoreHandler* _Nonnull shared;
+@property NSXPCConnection* _Nullable connection;
+@property NSObject<RefreshServer>* _Nullable server;
 
 @end
 
-NSXPCListener* startAnonymousListener(NSObject<RefreshServer>* reporter);
-NSData* bookmarkForURL(NSURL* url);
+NSXPCListener* _Nullable startAnonymousListener(NSObject<RefreshServer>* _Nonnull reporter);
+NSData* _Nullable bookmarkForURL(NSURL* _Nonnull url);
 
 void installSideStoreHooks(void);
 void installSideStoreNotificationHooks(void);
 
 @interface SideStoreClient : NSObject<RefreshClient>
-@property (class, readonly) SideStoreClient* shared;
+@property (class, readonly) SideStoreClient* _Nonnull shared;
 - (void) relaunchLC;
 @end
